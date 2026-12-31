@@ -1,5 +1,5 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>にじななデッキ帳</title>
 <style>
 *{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;background:#15151c;color:#eee}
@@ -9,7 +9,7 @@ main{padding:10px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minm
 .card{position:relative;cursor:pointer;text-align:center;font-size:12px}
 .art{aspect-ratio:63/88;border-radius:8px;background:#3a3a4c;display:flex;align-items:center;justify-content:center;padding:4px;overflow:hidden;position:relative}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.badge{position:absolute;right:4px;top:4px;background:#e8356d;border-radius:99px;min-width:28px;padding:3px 7px;font-weight:700;font-size:15px}
+.badge{pointer-events:none;z-index:0;position:absolute;right:4px;top:4px;background:#e8356d;border-radius:99px;min-width:28px;padding:3px 7px;font-weight:700;font-size:15px}
 .ctl{display:flex;justify-content:center;gap:6px;margin-top:4px}.ctl button{flex:1}
 .bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.sum{margin:0 0 10px;color:#bbb;font-size:13px}
 #top{position:sticky;background:#15151c;z-index:1;border-bottom:1px solid #444;padding:6px 0;margin-bottom:8px}
@@ -17,15 +17,26 @@ main{padding:10px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minm
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:8px}figure{margin:0;background:#22222d;border-radius:8px;padding:5px;min-width:0}
 figcaption{font-size:11px;color:#bbb}.plot{display:flex;gap:2px;align-items:flex-end;margin-top:3px}
 .col{flex:1;text-align:center;font-size:11px;min-width:0}.col i{display:block;border-radius:3px 3px 0 0;margin:0 1px}.col b{display:block;font-weight:400;color:#bbb;border-top:1px solid #666}
-.axis{font-size:10px;color:#999;text-align:right}h2{font-size:14px;margin:14px 0 6px}
+.axis{font-size:10px;color:#999;text-align:right}h2{font-size:14px;margin:14px 0 6px}h3{font-size:13px;margin:12px 0 6px;padding-left:6px}
 @media (max-height:500px){#top{position:static}}
+.press{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.press img{-webkit-user-drag:none;pointer-events:none}
+#zoom{position:fixed;inset:0;background:#000d;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center}
+#zoom img{max-width:100%;max-height:80vh;border-radius:12px}
+#back{font-size:20px;line-height:1;min-width:44px}.col i{box-shadow:0 0 0 1px #ffffff40}
+.memo{display:flex;align-items:center;gap:4px;margin-top:4px}.memo button{flex:1;padding:6px 0}.memo span{flex:1.4;font-size:11px}
+main{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;gap:8px;padding:6px 10px calc(6px + env(safe-area-inset-bottom));background:#22222d;border-top:1px solid #444}
+nav button{flex:1;font-size:24px;line-height:1.3}nav button[aria-current=page]{border-color:#8b93ff;background:#3a3a55}
+.sheet{background:#22222d;border-radius:12px;padding:14px;width:min(320px,100%);display:flex;flex-direction:column;gap:10px}
+.sheet .memo span{font-size:16px}.sheet .memo button{font-size:20px;padding:10px 0}
 </style></head><body>
 <header><h1 id="title"></h1><span id="head"></span></header><main id="main"></main>
+<nav><button id="home" aria-label="ホーム">🏠</button><button id="find" aria-label="カード一覧・検索">🔍</button></nav>
 <input type="file" id="file" accept=".json" hidden>
 <script>
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('保存できませんでした')}};
-let cards=load('cards',[]),decks=load('decks',[]),view={name:'list'},q='',showP=false,choosing=false;
+let cards=load('cards',[]),decks=load('decks',[]),view={name:'list'},q='',showP=false,choosing=false,byColor=load('byColor',false);
 const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
 const btn=(t,f)=>el('button',{textContent:t,onclick:f});
@@ -37,7 +48,59 @@ const classes=c=>(c.class||'').split('・').filter(Boolean);
 const fits=(c,ch)=>!classes(c).length||classes(c).some(x=>classes(ch).includes(x));
 // 以前の形式でデッキに入っているチャンネルカードを専用の枠へ移す
 function migrate(){for(const d of decks){for(const id of Object.keys(d.cards))if(isCh(byId(id))){d.channel??=id;delete d.cards[id]}}}
-const COLORS={R:['赤','#e5484d'],O:['橙','#f28c28'],Y:['黄','#f5d90a'],G:['緑','#30a46c'],B:['青','#3b82f6'],I:['アイボリー','#f3ecd2'],V:['ベルベット','#9d3f86']};
+const COLORS={R:['Red','red'],O:['Orange','orange'],Y:['Yellow','yellow'],G:['Green','green'],B:['Blue','skyblue'],I:['Indigo','blue'],V:['Violet','purple']};
+// タップと長押しを区別する
+function press(e,tap,long){let timer,x,y,held=false;const stop=()=>clearTimeout(timer);e.classList.add('press');
+ e.onpointerdown=v=>{if(v.button)return;held=false;x=v.clientX;y=v.clientY;timer=setTimeout(()=>{held=true;long()},500)};
+ e.onpointermove=v=>{if(Math.hypot(v.clientX-x,v.clientY-y)>10)stop()};
+ e.onpointerup=e.onpointercancel=e.onpointerleave=stop;e.oncontextmenu=v=>v.preventDefault();
+ e.onclick=()=>{if(held){held=false;return}tap()};return e}
+function zoom(c){const box=el('div',{id:'zoom',onclick:()=>box.remove()});
+ if(/^https?:\/\//.test(c.image||'')){const i=el('img',{alt:c.name,src:c.image.replace('/thumb/','/')});
+  i.onerror=()=>{i.onerror=()=>i.remove();i.src=c.image};box.append(i)}
+ box.append(el('div',{textContent:c.name}),el('div',{className:'sum',textContent:'タップで閉じる'}));document.body.append(box)}
+function removeDeck(d){if(confirm(`「${d.name}」を削除しますか？`)){decks=decks.filter(x=>x!==d);save('decks',decks);go({name:'list'})}}
+let memo=load('memo',{});
+function memoChange(id,n){const v=n===null?0:(memo[id]||0)+n;if(v>0)memo[id]=v;else delete memo[id];save('memo',memo);const y=scrollY;render();scrollTo(0,y)}
+const memoRow=id=>el('div',{className:'memo'},btn('－',()=>memoChange(id,-1)),el('span',{textContent:'メモ '+(memo[id]||0)}),btn('＋',()=>memoChange(id,1)));
+const matches=c=>[c.id,c.name,c.class,c.type,c.effect,c.rarity,...(c.tags||[]),...(c.colors||[])].join(' ').toLowerCase().includes(q.toLowerCase());
+function renderMemo(main,head){
+ const adding=view.adding,sum=Object.values(memo).reduce((a,b)=>a+b,0);
+ $('title').textContent=adding?'購入メモに追加':`購入メモ（${sum}枚）`;
+ const back=btn('←',()=>go(adding?{name:'memo'}:{name:'list'}));back.id='back';back.ariaLabel='戻る';$('title').before(back);
+ const g=el('div',{className:'grid'});
+ const tile=(c,...ctl)=>{const a=art(c);a.onclick=()=>zoom(c);return el('div',{className:'card'},a,el('div',{textContent:c.name+(c.rarity?` [${c.rarity}]`:'')}),...ctl)};
+ if(!adding){head.append(btn('＋追加',()=>go({name:'memo',adding:true})));
+  Object.keys(memo).sort().forEach(id=>g.append(tile(byId(id),el('span',{className:'badge',textContent:'×'+memo[id]}),memoRow(id),
+   el('div',{className:'ctl'},btn('削除',()=>{if(confirm(`「${byId(id).name}」を購入メモから削除しますか？`))memoChange(id,null)})))));
+  main.append(g.children.length?g:el('p',{className:'sum',textContent:'「＋追加」から、買いたいカードを登録できます。'}));return}
+ const fill=()=>{g.replaceChildren(...cards.filter(c=>(showP||!c.parallel||memo[c.id])&&matches(c)).map(c=>tile(c,memoRow(c.id))));
+  if(!g.children.length)g.append(el('p',{className:'sum',textContent:cards.length?'該当するカードがありません':'先に一覧画面で「カード読込」をしてください'}))};
+ const s=el('input',{placeholder:'カード名・番号・タグで検索',value:q,oninput:e=>{q=e.target.value;fill()}});
+ const p=el('input',{type:'checkbox',checked:showP,onchange:e=>{showP=e.target.checked;fill()}});
+ main.append(el('div',{className:'bar'},s,el('label',{},p,'パラレルも表示')),g);fill();
+}
+function memoSheet(c){const count=el('span');
+ const show=()=>count.textContent=(memo[c.id]||0)+'枚';
+ const set=n=>{const v=n===null?0:(memo[c.id]||0)+n;if(v>0)memo[c.id]=v;else delete memo[c.id];save('memo',memo);show()};
+ const box=el('div',{id:'zoom'},el('div',{className:'sheet'},el('div',{textContent:'購入メモ：'+c.name+(c.rarity?` [${c.rarity}]`:'')}),
+  el('div',{className:'memo'},btn('－',()=>set(-1)),count,btn('＋',()=>set(1))),btn('メモから削除',()=>set(null)),btn('閉じる',()=>box.remove())));
+ show();document.body.append(box)}
+const memoArt=c=>press(art(c),()=>zoom(c),()=>memoSheet(c));
+const filters={type:'',class:'',color:''};
+function renderCards(main){
+ $('title').textContent='カード一覧';
+ const g=el('div',{className:'grid'}),count=el('p',{className:'sum'});
+ const fill=()=>{const found=cards.filter(c=>(showP||!c.parallel)&&(!filters.type||c.type===filters.type)&&(!filters.class||classes(c).includes(filters.class))&&(!filters.color||(c.colors||[]).includes(filters.color))&&matches(c));
+  count.textContent=cards.length?`${found.length}件　タップで拡大、長押しで購入メモ`:'先にホーム画面で「カード読込」をしてください';
+  g.replaceChildren(...found.map(c=>el('div',{className:'card'},memoArt(c),el('div',{textContent:c.name+(c.level!=null?` Lv${c.level}`:'')}))))};
+ const select=(key,title,options)=>{const e=el('select',{ariaLabel:title,onchange:()=>{filters[key]=e.value;fill()}},el('option',{value:'',textContent:title+'：すべて'}),...options.map(([value,textContent])=>el('option',{value,textContent})));e.value=filters[key];return e};
+ const uniq=a=>[...new Set(a)].filter(Boolean).map(v=>[v,v]);
+ const s=el('input',{placeholder:'カード名・番号・タグ・効果で検索',value:q,oninput:e=>{q=e.target.value;fill()}});s.style.width='100%';
+ const p=el('input',{type:'checkbox',checked:showP,onchange:e=>{showP=e.target.checked;fill()}});
+ main.append(el('div',{className:'bar'},s,select('type','種類',uniq(cards.map(c=>c.type))),select('class','クラス',uniq(cards.flatMap(classes))),
+  select('color','色',Object.entries(COLORS).map(([k,[name]])=>[k,name])),el('label',{},p,'パラレルも表示')),count,g);fill();
+}
 function chart(title,xName,items){const max=Math.max(1,...items.map(x=>x.n));
  const plot=el('div',{className:'plot'},...items.map(x=>{const bar=el('i');bar.style.height=Math.round(x.n/max*56)+'px';bar.style.background=x.color;
   return el('div',{className:'col',title:`${x.tip||x.label}: ${x.n}枚`},el('span',{textContent:x.n}),bar,el('b',{textContent:x.label}))}));
@@ -62,60 +125,72 @@ function change(d,id,n){const lim=byId(id).limit;
  const v=(d.cards[id]||0)+n;if(v>0)d.cards[id]=v;else delete d.cards[id];commit()}
 function render(){
  migrate();
- const main=$('main'),head=$('head');main.replaceChildren();head.replaceChildren();
+ const main=$('main'),head=$('head');main.replaceChildren();head.replaceChildren();$('back')?.remove();
  const d=decks.find(x=>x.id===view.id);
+ $('home').ariaCurrent=view.name==='list'?'page':null;$('find').ariaCurrent=view.name==='cards'?'page':null;
+ if(view.name==='memo'){renderMemo(main,head);return}
+ if(view.name==='cards'){renderCards(main);return}
  if(view.name==='list'){
   $('title').textContent='デッキ一覧';
-  head.append(btn('＋新規',()=>{const x={id:Date.now().toString(36),name:'新しいデッキ',auto:true,cards:{},cover:null};decks.push(x);save('decks',decks);go({name:'edit',id:x.id})}));
+  head.append(btn('購入メモ',()=>go({name:'memo'})),btn('＋新規',()=>{const x={id:Date.now().toString(36),name:'新しいデッキ',auto:true,cards:{},cover:null};decks.push(x);save('decks',decks);go({name:'edit',id:x.id})}));
   main.append(el('div',{className:'bar'},btn('カード読込',()=>pick(importCards)),btn('サンプル',sample),btn('バックアップ保存',backup),btn('バックアップ復元',()=>pick(restore))),
    el('p',{className:'sum',textContent:`カードデータ ${cards.length}件`}));
   const g=el('div',{className:'grid'});
   decks.forEach(x=>{const id=x.cards[x.cover]||(x.cover&&x.cover===x.channel)?x.cover:x.channel||Object.keys(x.cards)[0];
-   g.append(el('div',{className:'card',onclick:()=>go({name:'view',id:x.id})},art(id&&byId(id)),el('div',{textContent:`${x.name}（${total(x)}枚）`})))});
-  main.append(g);return}
+   g.append(press(el('div',{className:'card'},art(id&&byId(id)),el('div',{textContent:`${x.name}（${total(x)}枚）`})),()=>go({name:'view',id:x.id}),()=>removeDeck(x)))});
+  main.append(g,el('p',{className:'sum',textContent:decks.length?'サムネイルを長押しすると、デッキを削除できます。':''}));return}
  $('title').textContent=`${d.name}（${total(d)}枚）`;
- head.append(btn('一覧',()=>go({name:'list'})));
+ const back=btn('←',()=>go({name:'list'}));back.id='back';back.ariaLabel='一覧に戻る';$('title').before(back);
  if(view.name==='view'){
   head.append(btn('編集',()=>go({name:'edit',id:d.id})));
   const ch=d.channel&&byId(d.channel);
   const chArt=ch?art(ch):el('div',{className:'art',textContent:'チャンネル未選択'});
-  if(ch)chArt.onclick=()=>{d.cover=ch.id;commit()};
+  if(ch)press(chArt,()=>zoom(ch),()=>{d.cover=ch.id;commit()});
   const top=el('div',{id:'top'},el('div',{className:'chrow'},chArt,el('div',{textContent:ch?`${ch.name} [${ch.class||''}]${d.cover===ch.id?' ★':''}`:'「編集」で選んでください'})),stats(d));
   main.append(top);
   const rank={'ライバー':0,'イベント':1,'ステージ':2},titles=['LIVER','EVENT','STAGE','その他'];
   const list=Object.entries(d.cards).map(([id,n])=>({c:byId(id),n}));
+  const tile=({c,n})=>press(el('div',{className:'card'},art(c),el('span',{className:'badge',textContent:'×'+n}),el('div',{textContent:c.name+(d.cover===c.id?' ★':'')})),()=>zoom(c),()=>{d.cover=c.id;commit()});
+  const sum=a=>a.reduce((t,x)=>t+x.n,0),grid=a=>el('div',{className:'grid'},...a.map(tile));
   titles.forEach((t,i)=>{const part=list.filter(x=>(rank[x.c.type]??3)===i).sort((a,b)=>(a.c.level??99)-(b.c.level??99)||a.c.id.localeCompare(b.c.id));
    if(!part.length)return;
-   main.append(el('h2',{textContent:`${t}（${part.reduce((a,x)=>a+x.n,0)}枚）`}),el('div',{className:'grid'},...part.map(({c,n})=>
-    el('div',{className:'card',onclick:()=>{d.cover=c.id;commit()}},art(c),el('span',{className:'badge',textContent:'×'+n}),el('div',{textContent:c.name+(d.cover===c.id?' ★':'')})))))});
-  main.append(el('p',{className:'sum',textContent:'カードをタップすると、そのデッキのサムネイルになります。'}),el('div',{className:'bar'},
+   main.append(el('h2',{textContent:`${t}（${sum(part)}枚）`}));
+   if(i){main.append(grid(part));return}
+   const sel=el('select',{onchange:e=>{byColor=e.target.value==='color';save('byColor',byColor);commit()}},el('option',{value:'cost',textContent:'コスト順'}),el('option',{value:'color',textContent:'色ごと'}));
+   sel.value=byColor?'color':'cost';main.append(el('div',{className:'bar'},el('label',{},'LIVERの並び：',sel)));
+   if(!byColor){main.append(grid(part));return}
+   const groups=Object.entries(COLORS).map(([k,[name,color]])=>[name,color,part.filter(x=>(x.c.colors||[]).includes(k))]);
+   groups.push(['色なし','#888',part.filter(x=>!(x.c.colors||[]).some(k=>COLORS[k]))]);
+   for(const[name,color,a]of groups){if(!a.length)continue;const h=el('h3',{textContent:`${name}（${sum(a)}枚）`});h.style.borderLeft='10px solid '+color;main.append(h,grid(a))}});
+  main.append(el('p',{className:'sum',textContent:'タップで拡大、長押しでデッキのサムネイルに設定します。'}),el('div',{className:'bar'},
    btn('名前変更',()=>{const n=prompt('デッキ名',d.name);if(n){d.name=n;d.auto=false;commit()}}),
    btn('複製',()=>{decks.push({...structuredClone(d),id:Date.now().toString(36),name:d.name+' のコピー',auto:false});save('decks',decks);go({name:'list'})}),
-   btn('削除',()=>{if(confirm(`「${d.name}」を削除しますか？`)){decks=decks.filter(x=>x!==d);save('decks',decks);go({name:'list'})}})));
+   btn('削除',()=>removeDeck(d))));
   top.style.top=document.querySelector('header').offsetHeight+'px';return}
  head.append(btn('完了',()=>go({name:'view',id:d.id})));
  const g=el('div',{className:'grid'});
  const ch=d.channel?byId(d.channel):null,pickCh=!ch||choosing;
  const fill=()=>{g.replaceChildren();cards.filter(c=>(pickCh?isCh(c):!isCh(c)&&fits(c,ch))&&(showP||!c.parallel||d.cards[c.id]||c.id===d.channel)&&[c.id,c.name,c.class,c.type,c.effect,...(c.tags||[]),...(c.colors||[])].join(' ').toLowerCase().includes(q.toLowerCase())).forEach(c=>{
   const label=el('div',{textContent:c.name+(c.level!=null?` Lv${c.level}`:'')+(c.class?` [${c.class}]`:'')+(c.parallel?` ${c.rarity}`:'')});
-  g.append(pickCh?el('div',{className:'card'},art(c),label,el('div',{className:'ctl'},btn('選択',()=>setChannel(d,c))))
-   :el('div',{className:'card'},art(c),el('span',{className:'badge',textContent:'×'+(d.cards[c.id]||0)}),label,el('div',{className:'ctl'},btn('－',()=>change(d,c.id,-1)),btn('＋',()=>change(d,c.id,1)))))});
+  g.append(pickCh?el('div',{className:'card'},memoArt(c),label,el('div',{className:'ctl'},btn('選択',()=>setChannel(d,c))))
+   :el('div',{className:'card'},memoArt(c),el('span',{className:'badge',textContent:'×'+(d.cards[c.id]||0)}),label,el('div',{className:'ctl'},btn('－',()=>change(d,c.id,-1)),btn('＋',()=>change(d,c.id,1)))))});
   if(!g.children.length)g.append(el('p',{className:'sum',textContent:cards.length?'該当するカードがありません':'先に一覧画面で「カード読込」をしてください'}))};
  const s=el('input',{placeholder:'カード名・番号・タグで検索',value:q,oninput:e=>{q=e.target.value;fill()}});
  const p=el('input',{type:'checkbox',checked:showP,onchange:e=>{showP=e.target.checked;fill()}});
  main.append(el('p',{className:'sum',textContent:pickCh?'まずチャンネルカードを選んでください。':`チャンネル：${ch.name} [${ch.class||'クラス不明'}]`}));
  const bar=el('div',{className:'bar'},s,el('label',{},p,'パラレルも表示'));
  if(!pickCh)bar.append(btn('チャンネル変更',()=>{choosing=true;q='';render()}));
- main.append(bar,g);fill();
+ main.append(bar,el('p',{className:'sum',textContent:'カードはタップで拡大、長押しで購入メモを編集できます。'}),g);fill();
 }
 function pick(f){const i=$('file');i.value='';i.onchange=async()=>{try{f(JSON.parse(await i.files[0].text()))}catch(e){alert('読み込めませんでした: '+e.message)}};i.click()}
 function importCards(j){if(!Array.isArray(j.cards))throw Error('cards.json ではないファイルです');
  const a=j.cards.filter(c=>c&&c.id).map(c=>({...c,name:c.name||(c.type||'カード')+' '+c.id}));
  if(!a.length)throw Error('カードが1件もありません');
  const m=new Map(cards.map(c=>[c.id,c]));a.forEach(c=>m.set(c.id,c));cards=[...m.values()];save('cards',cards);render()}
-function backup(){const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify({decks})],{type:'application/json'})),download:'decks-backup.json'});a.click()}
-function restore(j){if(!Array.isArray(j.decks)||!j.decks.every(d=>d.id&&d.cards))throw Error('バックアップではありません');if(confirm('今のデッキを置き換えますか？')){decks=j.decks;commit()}}
+function backup(){const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify({decks,memo})],{type:'application/json'})),download:'decks-backup.json'});a.click()}
+function restore(j){if(!Array.isArray(j.decks)||!j.decks.every(d=>d.id&&d.cards))throw Error('バックアップではありません');if(confirm('今のデッキを置き換えますか？')){decks=j.decks;if(j.memo){memo=j.memo;save('memo',memo)}commit()}}
 function sample(){importCards({cards:Array.from({length:8},(_,i)=>({id:'SAMPLE-'+(i+1),name:'サンプル'+(i+1),level:i%4}))});
  if(!decks.length){decks.push({id:'s',name:'お試しデッキ',cover:'SAMPLE-1',cards:{'SAMPLE-1':4,'SAMPLE-2':3,'SAMPLE-5':2}});commit()}}
+$('home').onclick=()=>go({name:'list'});$('find').onclick=()=>go({name:'cards'});
 render();
 </script></body></html>
