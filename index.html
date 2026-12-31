@@ -12,6 +12,13 @@ main{padding:10px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minm
 .badge{position:absolute;right:4px;top:4px;background:#e8356d;border-radius:99px;min-width:28px;padding:3px 7px;font-weight:700;font-size:15px}
 .ctl{display:flex;justify-content:center;gap:6px;margin-top:4px}.ctl button{flex:1}
 .bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.sum{margin:0 0 10px;color:#bbb;font-size:13px}
+#top{position:sticky;background:#15151c;z-index:1;border-bottom:1px solid #444;padding:6px 0;margin-bottom:8px}
+.chrow{display:flex;gap:10px;align-items:center;margin-bottom:6px;font-size:13px}.chrow .art{aspect-ratio:88/63;width:110px;flex:none;cursor:pointer}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:8px}figure{margin:0;background:#22222d;border-radius:8px;padding:5px;min-width:0}
+figcaption{font-size:11px;color:#bbb}.plot{display:flex;gap:2px;align-items:flex-end;margin-top:3px}
+.col{flex:1;text-align:center;font-size:11px;min-width:0}.col i{display:block;border-radius:3px 3px 0 0;margin:0 1px}.col b{display:block;font-weight:400;color:#bbb;border-top:1px solid #666}
+.axis{font-size:10px;color:#999;text-align:right}h2{font-size:14px;margin:14px 0 6px}
+@media (max-height:500px){#top{position:static}}
 </style></head><body>
 <header><h1 id="title"></h1><span id="head"></span></header><main id="main"></main>
 <input type="file" id="file" accept=".json" hidden>
@@ -30,12 +37,24 @@ const classes=c=>(c.class||'').split('・').filter(Boolean);
 const fits=(c,ch)=>!classes(c).length||classes(c).some(x=>classes(ch).includes(x));
 // 以前の形式でデッキに入っているチャンネルカードを専用の枠へ移す
 function migrate(){for(const d of decks){for(const id of Object.keys(d.cards))if(isCh(byId(id))){d.channel??=id;delete d.cards[id]}}}
+const COLORS={R:['赤','#e5484d'],O:['橙','#f28c28'],Y:['黄','#f5d90a'],G:['緑','#30a46c'],B:['青','#3b82f6'],I:['アイボリー','#f3ecd2'],V:['ベルベット','#9d3f86']};
+function chart(title,xName,items){const max=Math.max(1,...items.map(x=>x.n));
+ const plot=el('div',{className:'plot'},...items.map(x=>{const bar=el('i');bar.style.height=Math.round(x.n/max*56)+'px';bar.style.background=x.color;
+  return el('div',{className:'col',title:`${x.tip||x.label}: ${x.n}枚`},el('span',{textContent:x.n}),bar,el('b',{textContent:x.label}))}));
+ return el('figure',{},el('figcaption',{textContent:title+'（縦：枚数）'}),plot,el('div',{className:'axis',textContent:'横：'+xName}))}
+function stats(d){const cost={},col={};let max=5;
+ for(const[id,n]of Object.entries(d.cards)){const c=byId(id);if(extra(c))continue;
+  if(c.level!=null){cost[c.level]=(cost[c.level]||0)+n;max=Math.max(max,c.level)}
+  if(c.type==='ライバー')for(const k of c.colors||[])col[k]=(col[k]||0)+n}
+ return el('div',{className:'charts'},
+  chart('コスト','コスト',Array.from({length:max+1},(_,i)=>({label:i,n:cost[i]||0,color:'#8b93ff'}))),
+  chart('LIVERの色','色',Object.entries(COLORS).map(([k,[name,color]])=>({label:k,tip:name,n:col[k]||0,color}))))}
 function setChannel(d,c){const bad=Object.keys(d.cards).filter(id=>!fits(byId(id),c));
  if(bad.length&&!confirm(`クラスが合わないカード${bad.length}種類をデッキから外します。よろしいですか？`))return;
- bad.forEach(id=>delete d.cards[id]);d.channel=c.id;choosing=false;commit()}
+ bad.forEach(id=>delete d.cards[id]);d.channel=c.id;if(d.auto)d.name=c.name;choosing=false;commit()}
 function art(c){const a=el('div',{className:'art',textContent:c?c.name:'空のデッキ'});
  if(c&&/^https?:\/\//.test(c.image||'')){const i=el('img',{src:c.image,alt:c.name,loading:'lazy'});i.onerror=()=>i.remove();a.append(i)}return a}
-function go(v){view=v;q='';choosing=false;render();scrollTo(0,0)}
+function go(v){const n=decks.length;decks=decks.filter(d=>v.id===d.id||d.channel||Object.keys(d.cards).length||!d.auto);if(n!==decks.length)save('decks',decks);view=v;q='';choosing=false;render();scrollTo(0,0)}
 function commit(){save('decks',decks);const y=scrollY;render();scrollTo(0,y)}
 const no=id=>byId(id).no||id;
 function change(d,id,n){const lim=byId(id).limit;
@@ -47,7 +66,7 @@ function render(){
  const d=decks.find(x=>x.id===view.id);
  if(view.name==='list'){
   $('title').textContent='デッキ一覧';
-  head.append(btn('＋新規',()=>{const n=prompt('デッキ名');if(!n)return;const x={id:Date.now().toString(36),name:n,cards:{},cover:null};decks.push(x);save('decks',decks);go({name:'edit',id:x.id})}));
+  head.append(btn('＋新規',()=>{const x={id:Date.now().toString(36),name:'新しいデッキ',auto:true,cards:{},cover:null};decks.push(x);save('decks',decks);go({name:'edit',id:x.id})}));
   main.append(el('div',{className:'bar'},btn('カード読込',()=>pick(importCards)),btn('サンプル',sample),btn('バックアップ保存',backup),btn('バックアップ復元',()=>pick(restore))),
    el('p',{className:'sum',textContent:`カードデータ ${cards.length}件`}));
   const g=el('div',{className:'grid'});
@@ -58,17 +77,22 @@ function render(){
  head.append(btn('一覧',()=>go({name:'list'})));
  if(view.name==='view'){
   head.append(btn('編集',()=>go({name:'edit',id:d.id})));
-  main.append(el('div',{className:'bar'},
-   btn('名前変更',()=>{const n=prompt('デッキ名',d.name);if(n){d.name=n;commit()}}),
-   btn('複製',()=>{decks.push({...structuredClone(d),id:Date.now().toString(36),name:d.name+' のコピー'});save('decks',decks);go({name:'list'})}),
+  const ch=d.channel&&byId(d.channel);
+  const chArt=ch?art(ch):el('div',{className:'art',textContent:'チャンネル未選択'});
+  if(ch)chArt.onclick=()=>{d.cover=ch.id;commit()};
+  const top=el('div',{id:'top'},el('div',{className:'chrow'},chArt,el('div',{textContent:ch?`${ch.name} [${ch.class||''}]${d.cover===ch.id?' ★':''}`:'「編集」で選んでください'})),stats(d));
+  main.append(top);
+  const rank={'ライバー':0,'イベント':1,'ステージ':2},titles=['LIVER','EVENT','STAGE','その他'];
+  const list=Object.entries(d.cards).map(([id,n])=>({c:byId(id),n}));
+  titles.forEach((t,i)=>{const part=list.filter(x=>(rank[x.c.type]??3)===i).sort((a,b)=>(a.c.level??99)-(b.c.level??99)||a.c.id.localeCompare(b.c.id));
+   if(!part.length)return;
+   main.append(el('h2',{textContent:`${t}（${part.reduce((a,x)=>a+x.n,0)}枚）`}),el('div',{className:'grid'},...part.map(({c,n})=>
+    el('div',{className:'card',onclick:()=>{d.cover=c.id;commit()}},art(c),el('span',{className:'badge',textContent:'×'+n}),el('div',{textContent:c.name+(d.cover===c.id?' ★':'')})))))});
+  main.append(el('p',{className:'sum',textContent:'カードをタップすると、そのデッキのサムネイルになります。'}),el('div',{className:'bar'},
+   btn('名前変更',()=>{const n=prompt('デッキ名',d.name);if(n){d.name=n;d.auto=false;commit()}}),
+   btn('複製',()=>{decks.push({...structuredClone(d),id:Date.now().toString(36),name:d.name+' のコピー',auto:false});save('decks',decks);go({name:'list'})}),
    btn('削除',()=>{if(confirm(`「${d.name}」を削除しますか？`)){decks=decks.filter(x=>x!==d);save('decks',decks);go({name:'list'})}})));
-  const lv={};for(const[id,n]of Object.entries(d.cards)){if(extra(byId(id)))continue;const l=byId(id).level??'なし';lv[l]=(lv[l]||0)+n}
-  main.append(el('p',{className:'sum',textContent:'レベル内訳　'+Object.entries(lv).sort().map(([l,n])=>`Lv${l}: ${n}枚`).join(' / ')}));
-  const g=el('div',{className:'grid'});
-  if(d.channel){const c=byId(d.channel);g.append(el('div',{className:'card',onclick:()=>{d.cover=c.id;commit()}},art(c),el('div',{textContent:'チャンネル：'+c.name+(d.cover===c.id?' ★':'')})))}
-  Object.entries(d.cards).sort().forEach(([id,n])=>{const c=byId(id);
-   g.append(el('div',{className:'card',onclick:()=>{d.cover=id;commit()}},art(c),el('span',{className:'badge',textContent:'×'+n}),el('div',{textContent:c.name+(d.cover===id?' ★':'')})))});
-  main.append(g,el('p',{className:'sum',textContent:'カードをタップすると、そのデッキのサムネイルになります。'}));return}
+  top.style.top=document.querySelector('header').offsetHeight+'px';return}
  head.append(btn('完了',()=>go({name:'view',id:d.id})));
  const g=el('div',{className:'grid'});
  const ch=d.channel?byId(d.channel):null,pickCh=!ch||choosing;
