@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>にじななデッキ帳</title>
 <style>
-*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;background:#15151c;color:#eee}
+*{box-sizing:border-box;touch-action:manipulation}body{font-family:system-ui,sans-serif;margin:0;background:#15151c;color:#eee}
 header{position:sticky;top:0;background:#22222d;padding:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;z-index:2}
 h1{font-size:17px;margin:0;flex:1}button,.btn,input,select{font:inherit;font-size:14px;border-radius:8px;border:1px solid #555;background:#2d2d3a;color:#eee;padding:8px 10px}
 main{padding:10px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
@@ -25,13 +25,15 @@ figcaption{font-size:11px;color:#bbb}.plot{display:flex;gap:2px;align-items:flex
 #back{font-size:20px;line-height:1;min-width:44px}.col i{box-shadow:0 0 0 1px #ffffff40}
 .memo{display:flex;align-items:center;gap:4px;margin-top:4px}.memo button{flex:1;padding:6px 0}.memo span{flex:1.4;font-size:11px}
 main{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;gap:8px;padding:6px 10px calc(6px + env(safe-area-inset-bottom));background:#22222d;border-top:1px solid #444}
-nav button{flex:1;font-size:24px;line-height:1.3}nav button[aria-current=page]{border-color:#8b93ff;background:#3a3a55}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;padding-bottom:env(safe-area-inset-bottom);background:#15151c;border-top:1px solid #333}
+nav button{flex:1;display:flex;justify-content:center;padding:13px;border:0;border-radius:0;background:none;color:#777}nav button[aria-current=page]{color:#fff}
+nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.hold{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .sheet{background:#22222d;border-radius:12px;padding:14px;width:min(320px,100%);display:flex;flex-direction:column;gap:10px}
 .sheet .memo span{font-size:16px}.sheet .memo button{font-size:20px;padding:10px 0}
 </style></head><body>
 <header><h1 id="title"></h1><span id="head"></span></header><main id="main"></main>
-<nav><button id="home" aria-label="ホーム">🏠</button><button id="find" aria-label="カード一覧・検索">🔍</button></nav>
+<nav><button id="home" aria-label="ホーム"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 9.5V21h14V9.5"/></svg></button><button id="find" aria-label="カード一覧・検索"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg></button></nav>
 <input type="file" id="file" accept=".json" hidden>
 <script>
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
@@ -64,6 +66,9 @@ let memo=load('memo',{});
 function memoChange(id,n){const v=n===null?0:(memo[id]||0)+n;if(v>0)memo[id]=v;else delete memo[id];save('memo',memo);const y=scrollY;render();scrollTo(0,y)}
 const memoRow=id=>el('div',{className:'memo'},btn('－',()=>memoChange(id,-1)),el('span',{textContent:'メモ '+(memo[id]||0)}),btn('＋',()=>memoChange(id,1)));
 const matches=c=>[c.id,c.name,c.class,c.type,c.effect,c.rarity,...(c.tags||[]),...(c.colors||[])].join(' ').toLowerCase().includes(q.toLowerCase());
+function editTile(d,c,label){const badge=el('span',{className:'badge'}),show=()=>badge.textContent='×'+(d.cards[c.id]||0);show();
+ const step=n=>{const ok=change(d,c.id,n);show();return ok};
+ return el('div',{className:'card'},memoArt(c),badge,label,el('div',{className:'ctl'},btn('－',()=>step(-1)),hold(btn('＋'),()=>step(1))))}
 function renderMemo(main,head){
  const adding=view.adding,sum=Object.values(memo).reduce((a,b)=>a+b,0);
  $('title').textContent=adding?'購入メモに追加':`購入メモ（${sum}枚）`;
@@ -120,9 +125,17 @@ function art(c){const a=el('div',{className:'art',textContent:c?c.name:'空の�
 function go(v){const n=decks.length;decks=decks.filter(d=>v.id===d.id||d.channel||Object.keys(d.cards).length||!d.auto);if(n!==decks.length)save('decks',decks);view=v;q='';choosing=false;render();scrollTo(0,0)}
 function commit(){save('decks',decks);const y=scrollY;render();scrollTo(0,y)}
 const no=id=>byId(id).no||id;
+// 押し続ける間くり返す。ボタンを作り直さないので指を離したことを検知できる
+function hold(b,step){let timer;const stop=()=>clearTimeout(timer);b.classList.add('hold');
+ b.onpointerdown=v=>{if(v.button)return;stop();const run=w=>{timer=setTimeout(()=>{if(step())run(150)},w)};
+  if(step())run(450);
+  for(const t of ['pointerup','pointercancel','blur'])addEventListener(t,stop,{once:true})};
+ b.onpointerleave=b.onpointercancel=stop;b.oncontextmenu=v=>v.preventDefault();
+ b.onclick=v=>{if(v.detail===0)step()};return b}
 function change(d,id,n){const lim=byId(id).limit;
- if(n>0&&lim&&Object.entries(d.cards).reduce((a,[k,v])=>a+(no(k)===no(id)?v:0),0)>=lim){alert(`同じ番号のカードは${lim}枚までです`);return}
- const v=(d.cards[id]||0)+n;if(v>0)d.cards[id]=v;else delete d.cards[id];commit()}
+ if(n>0&&lim&&Object.entries(d.cards).reduce((a,[k,v])=>a+(no(k)===no(id)?v:0),0)>=lim){alert(`同じ番号のカードは${lim}枚までです`);return false}
+ const v=(d.cards[id]||0)+n;if(v>0)d.cards[id]=v;else delete d.cards[id];save('decks',decks);
+ $('title').textContent=`${d.name}（${total(d)}枚）`;return true}
 function render(){
  migrate();
  const main=$('main'),head=$('head');main.replaceChildren();head.replaceChildren();$('back')?.remove();
@@ -173,7 +186,7 @@ function render(){
  const fill=()=>{g.replaceChildren();cards.filter(c=>(pickCh?isCh(c):!isCh(c)&&fits(c,ch))&&(showP||!c.parallel||d.cards[c.id]||c.id===d.channel)&&[c.id,c.name,c.class,c.type,c.effect,...(c.tags||[]),...(c.colors||[])].join(' ').toLowerCase().includes(q.toLowerCase())).forEach(c=>{
   const label=el('div',{textContent:c.name+(c.level!=null?` Lv${c.level}`:'')+(c.class?` [${c.class}]`:'')+(c.parallel?` ${c.rarity}`:'')});
   g.append(pickCh?el('div',{className:'card'},memoArt(c),label,el('div',{className:'ctl'},btn('選択',()=>setChannel(d,c))))
-   :el('div',{className:'card'},memoArt(c),el('span',{className:'badge',textContent:'×'+(d.cards[c.id]||0)}),label,el('div',{className:'ctl'},btn('－',()=>change(d,c.id,-1)),btn('＋',()=>change(d,c.id,1)))))});
+   :editTile(d,c,label))});
   if(!g.children.length)g.append(el('p',{className:'sum',textContent:cards.length?'該当するカードがありません':'先に一覧画面で「カード読込」をしてください'}))};
  const s=el('input',{placeholder:'カード名・番号・タグで検索',value:q,oninput:e=>{q=e.target.value;fill()}});
  const p=el('input',{type:'checkbox',checked:showP,onchange:e=>{showP=e.target.checked;fill()}});
