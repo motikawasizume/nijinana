@@ -1,0 +1,80 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>にじななデッキ帳</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;background:#15151c;color:#eee}
+header{position:sticky;top:0;background:#22222d;padding:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;z-index:2}
+h1{font-size:17px;margin:0;flex:1}button,.btn,input,select{font:inherit;font-size:14px;border-radius:8px;border:1px solid #555;background:#2d2d3a;color:#eee;padding:8px 10px}
+main{padding:10px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}
+.card{position:relative;cursor:pointer;text-align:center;font-size:12px}
+.art{aspect-ratio:63/88;border-radius:8px;background:#3a3a4c;display:flex;align-items:center;justify-content:center;padding:4px;overflow:hidden;position:relative}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.badge{position:absolute;right:4px;top:4px;background:#e8356d;border-radius:99px;min-width:28px;padding:3px 7px;font-weight:700;font-size:15px}
+.ctl{display:flex;justify-content:center;gap:6px;margin-top:4px}.ctl button{flex:1}
+.bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.sum{margin:0 0 10px;color:#bbb;font-size:13px}
+</style></head><body>
+<header><h1 id="title"></h1><span id="head"></span></header><main id="main"></main>
+<input type="file" id="file" accept=".json" hidden>
+<script>
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('保存できませんでした')}};
+let cards=load('cards',[]),decks=load('decks',[]),view={name:'list'},q='',showP=false;
+const $=id=>document.getElementById(id);
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+const btn=(t,f)=>el('button',{textContent:t,onclick:f});
+const byId=id=>cards.find(c=>c.id===id)||{id,name:id};
+const total=d=>Object.values(d.cards).reduce((a,b)=>a+b,0);
+function art(c){const a=el('div',{className:'art',textContent:c?c.name:'空のデッキ'});
+ if(c&&/^https?:\/\//.test(c.image||'')){const i=el('img',{src:c.image,alt:c.name,loading:'lazy'});i.onerror=()=>i.remove();a.append(i)}return a}
+function go(v){view=v;q='';render();scrollTo(0,0)}
+function commit(){save('decks',decks);const y=scrollY;render();scrollTo(0,y)}
+const no=id=>byId(id).no||id;
+function change(d,id,n){const lim=byId(id).limit;
+ if(n>0&&lim&&Object.entries(d.cards).reduce((a,[k,v])=>a+(no(k)===no(id)?v:0),0)>=lim){alert(`同じ番号のカードは${lim}枚までです`);return}
+ const v=(d.cards[id]||0)+n;if(v>0)d.cards[id]=v;else delete d.cards[id];commit()}
+function render(){
+ const main=$('main'),head=$('head');main.replaceChildren();head.replaceChildren();
+ const d=decks.find(x=>x.id===view.id);
+ if(view.name==='list'){
+  $('title').textContent='デッキ一覧';
+  head.append(btn('＋新規',()=>{const n=prompt('デッキ名');if(!n)return;const x={id:Date.now().toString(36),name:n,cards:{},cover:null};decks.push(x);save('decks',decks);go({name:'edit',id:x.id})}));
+  main.append(el('div',{className:'bar'},btn('カード読込',()=>pick(importCards)),btn('サンプル',sample),btn('バックアップ保存',backup),btn('バックアップ復元',()=>pick(restore))),
+   el('p',{className:'sum',textContent:`カードデータ ${cards.length}件`}));
+  const g=el('div',{className:'grid'});
+  decks.forEach(x=>{const id=x.cards[x.cover]?x.cover:Object.keys(x.cards)[0];
+   g.append(el('div',{className:'card',onclick:()=>go({name:'view',id:x.id})},art(id&&byId(id)),el('div',{textContent:`${x.name}（${total(x)}枚）`})))});
+  main.append(g);return}
+ $('title').textContent=`${d.name}（${total(d)}枚）`;
+ head.append(btn('一覧',()=>go({name:'list'})));
+ if(view.name==='view'){
+  head.append(btn('編集',()=>go({name:'edit',id:d.id})));
+  main.append(el('div',{className:'bar'},
+   btn('名前変更',()=>{const n=prompt('デッキ名',d.name);if(n){d.name=n;commit()}}),
+   btn('複製',()=>{decks.push({...structuredClone(d),id:Date.now().toString(36),name:d.name+' のコピー'});save('decks',decks);go({name:'list'})}),
+   btn('削除',()=>{if(confirm(`「${d.name}」を削除しますか？`)){decks=decks.filter(x=>x!==d);save('decks',decks);go({name:'list'})}})));
+  const lv={};for(const[id,n]of Object.entries(d.cards)){const l=byId(id).level??'なし';lv[l]=(lv[l]||0)+n}
+  main.append(el('p',{className:'sum',textContent:'レベル内訳　'+Object.entries(lv).sort().map(([l,n])=>`Lv${l}: ${n}枚`).join(' / ')}));
+  const g=el('div',{className:'grid'});
+  Object.entries(d.cards).sort().forEach(([id,n])=>{const c=byId(id);
+   g.append(el('div',{className:'card',onclick:()=>{d.cover=id;commit()}},art(c),el('span',{className:'badge',textContent:'×'+n}),el('div',{textContent:c.name+(d.cover===id?' ★':'')})))});
+  main.append(g,el('p',{className:'sum',textContent:'カードをタップすると、そのデッキのサムネイルになります。'}));return}
+ head.append(btn('完了',()=>go({name:'view',id:d.id})));
+ const g=el('div',{className:'grid'});
+ const fill=()=>{g.replaceChildren();cards.filter(c=>(showP||!c.parallel||d.cards[c.id])&&[c.id,c.name,c.class,c.type,c.effect,...(c.tags||[]),...(c.colors||[])].join(' ').toLowerCase().includes(q.toLowerCase())).forEach(c=>{
+  g.append(el('div',{className:'card'},art(c),el('span',{className:'badge',textContent:'×'+(d.cards[c.id]||0)}),el('div',{textContent:c.name+(c.level!=null?` Lv${c.level}`:'')+(c.parallel?` ${c.rarity}`:'')}),
+   el('div',{className:'ctl'},btn('－',()=>change(d,c.id,-1)),btn('＋',()=>change(d,c.id,1)))))})};
+ const s=el('input',{placeholder:'カード名・番号・タグで検索',value:q,oninput:e=>{q=e.target.value;fill()}});
+ const p=el('input',{type:'checkbox',checked:showP,onchange:e=>{showP=e.target.checked;fill()}});
+ main.append(el('div',{className:'bar'},s,el('label',{},p,'パラレルも表示')),g);fill();
+}
+function pick(f){const i=$('file');i.value='';i.onchange=async()=>{try{f(JSON.parse(await i.files[0].text()))}catch(e){alert('読み込めませんでした: '+e.message)}};i.click()}
+function importCards(j){if(!Array.isArray(j.cards))throw Error('cards.json ではないファイルです');
+ const a=j.cards.filter(c=>c&&c.id).map(c=>({...c,name:c.name||(c.type||'カード')+' '+c.id}));
+ if(!a.length)throw Error('カードが1件もありません');
+ const m=new Map(cards.map(c=>[c.id,c]));a.forEach(c=>m.set(c.id,c));cards=[...m.values()];save('cards',cards);render()}
+function backup(){const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify({decks})],{type:'application/json'})),download:'decks-backup.json'});a.click()}
+function restore(j){if(!Array.isArray(j.decks)||!j.decks.every(d=>d.id&&d.cards))throw Error('バックアップではありません');if(confirm('今のデッキを置き換えますか？')){decks=j.decks;commit()}}
+function sample(){importCards({cards:Array.from({length:8},(_,i)=>({id:'SAMPLE-'+(i+1),name:'サンプル'+(i+1),level:i%4}))});
+ if(!decks.length){decks.push({id:'s',name:'お試しデッキ',cover:'SAMPLE-1',cards:{'SAMPLE-1':4,'SAMPLE-2':3,'SAMPLE-5':2}});commit()}}
+render();
+</script></body></html>
