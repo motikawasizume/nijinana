@@ -31,9 +31,10 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 .hold{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .sheet{background:#22222d;border-radius:12px;padding:14px;width:min(320px,100%);display:flex;flex-direction:column;gap:10px}
 .sheet .memo span{font-size:16px}.sheet .memo button{font-size:20px;padding:10px 0}
+.ev{background:#22222d;border-radius:10px;padding:10px;margin-bottom:8px;font-size:13px;overflow-wrap:anywhere;white-space:pre-line}.ev b{display:block;font-size:14px}.ev a{color:#8bb4ff}
 </style></head><body>
 <header><h1 id="title"></h1><span id="head"></span></header><main id="main"></main>
-<nav><button id="home" aria-label="ホーム"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 9.5V21h14V9.5"/></svg></button><button id="find" aria-label="カード一覧・検索"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg></button></nav>
+<nav><button id="home" aria-label="ホーム"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 9.5V21h14V9.5"/></svg></button><button id="find" aria-label="カード一覧・検索"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></svg></button><button id="events" aria-label="イベント"><svg viewBox="0 0 24 24"><path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5"/></svg></button></nav>
 <input type="file" id="file" accept=".json" hidden>
 <script>
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
@@ -106,6 +107,39 @@ function renderCards(main){
  main.append(el('div',{className:'bar'},s,select('type','種類',uniq(cards.map(c=>c.type))),select('class','クラス',uniq(cards.flatMap(classes))),
   select('color','色',Object.entries(COLORS).map(([k,[name]])=>[k,name])),el('label',{},p,'パラレルも表示')),count,g);fill();
 }
+let events=load('events',null),eventDate='';
+const today=()=>{const t=new Date();return new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const link=(text,url)=>/^https?:\/\//.test(url||'')?el('a',{textContent:text,href:url,target:'_blank',rel:'noopener'}):text;
+function importEvents(j){if(!Array.isArray(j.events)||!j.from||!j.to)throw Error('events.json ではないファイルです');events=j;save('events',j);if(view.name==='events')render()}
+// 1日1回、最初に開いたときに中継スクリプトから取得する（成功するまでは開くたびに再試行）
+let updating=false,updateNote='';
+async function updateEvents(force){const url=load('eventsUrl','');
+ if(!url||updating||(!force&&load('eventsDay','')===today()))return;
+ updating=true;updateNote='イベント情報を更新中…';if(view.name==='events')render();
+ try{const j=await(await fetch(url,{signal:AbortSignal.timeout(60000)})).json();
+  if(j.error)throw Error(j.error);updateNote='';importEvents(j);save('eventsDay',today())}
+ catch(e){updateNote='自動更新に失敗しました: '+e.message}
+ updating=false;if(view.name==='events')render()}
+function setRelay(){const v=prompt('中継スクリプトのURL（末尾に ?key=合言葉）。空にすると自動更新を止めます',load('eventsUrl',''));
+ if(v===null)return;const url=v.trim();
+ if(url&&!url.startsWith('https://script.google.com/')){alert('https://script.google.com/ で始まるURLを入れてください');return}
+ save('eventsUrl',url);updateNote='';if(url)updateEvents(true);else render()}
+function renderEvents(main){
+ $('title').textContent=(events?.pref||'愛知県')+'のイベント';
+ const result=el('div');
+ const show=()=>{result.replaceChildren();
+  if(!events){result.append(el('p',{className:'sum',textContent:'「イベント読込」で events.json を選んでください。'}));return}
+  if(!eventDate){result.append(el('p',{className:'sum',textContent:'日付を入力してください。'}));return}
+  if(eventDate<events.from||eventDate>events.to){result.append(el('p',{className:'sum',textContent:`この日は取得した期間（${events.from} ～ ${events.to}）の外です。`}));return}
+  const found=events.events.filter(e=>e.date<=eventDate&&eventDate<=e.end).sort((a,b)=>a.time.padStart(5,'0').localeCompare(b.time.padStart(5,'0')));
+  result.append(el('p',{className:'sum',textContent:`${found.length}件`}),...found.map(e=>el('div',{className:'ev'},el('b',{textContent:`${e.time}　${e.title}`}),
+   el('div',{},link(e.shop,e.url)),el('div',{textContent:e.address}),el('div',{},link('地図',e.map)),
+   el('div',{textContent:[e.capacity,...(e.info||[]).map(([k,v])=>k+'：'+v)].filter(Boolean).join('\n')}))))};
+ const input=el('input',{type:'date',ariaLabel:'日付',value:eventDate||=today(),oninput:e=>{eventDate=e.target.value;show()}});
+ main.append(el('div',{className:'bar'},input,btn('今すぐ更新',()=>load('eventsUrl','')?updateEvents(true):setRelay()),btn('自動更新の設定',setRelay),btn('イベント読込',()=>pick(importEvents))),
+  el('p',{className:'sum',textContent:updateNote}),
+  el('p',{className:'sum',textContent:events?`取得した期間：${events.from} ～ ${events.to}`:''}),result);show();
+}
 function chart(title,xName,items){const max=Math.max(1,...items.map(x=>x.n));
  const plot=el('div',{className:'plot'},...items.map(x=>{const bar=el('i');bar.style.height=Math.round(x.n/max*56)+'px';bar.style.background=x.color;
   return el('div',{className:'col',title:`${x.tip||x.label}: ${x.n}枚`},el('span',{textContent:x.n}),bar,el('b',{textContent:x.label}))}));
@@ -140,9 +174,10 @@ function render(){
  migrate();
  const main=$('main'),head=$('head');main.replaceChildren();head.replaceChildren();$('back')?.remove();
  const d=decks.find(x=>x.id===view.id);
- $('home').ariaCurrent=view.name==='list'?'page':null;$('find').ariaCurrent=view.name==='cards'?'page':null;
+ $('home').ariaCurrent=view.name==='list'?'page':null;$('find').ariaCurrent=view.name==='cards'?'page':null;$('events').ariaCurrent=view.name==='events'?'page':null;
  if(view.name==='memo'){renderMemo(main,head);return}
  if(view.name==='cards'){renderCards(main);return}
+ if(view.name==='events'){renderEvents(main);return}
  if(view.name==='list'){
   $('title').textContent='デッキ一覧';
   head.append(btn('購入メモ',()=>go({name:'memo'})),btn('＋新規',()=>{const x={id:Date.now().toString(36),name:'新しいデッキ',auto:true,cards:{},cover:null};decks.push(x);save('decks',decks);go({name:'edit',id:x.id})}));
@@ -204,6 +239,7 @@ function backup(){const a=el('a',{href:URL.createObjectURL(new Blob([JSON.string
 function restore(j){if(!Array.isArray(j.decks)||!j.decks.every(d=>d.id&&d.cards))throw Error('バックアップではありません');if(confirm('今のデッキを置き換えますか？')){decks=j.decks;if(j.memo){memo=j.memo;save('memo',memo)}commit()}}
 function sample(){importCards({cards:Array.from({length:8},(_,i)=>({id:'SAMPLE-'+(i+1),name:'サンプル'+(i+1),level:i%4}))});
  if(!decks.length){decks.push({id:'s',name:'お試しデッキ',cover:'SAMPLE-1',cards:{'SAMPLE-1':4,'SAMPLE-2':3,'SAMPLE-5':2}});commit()}}
-$('home').onclick=()=>go({name:'list'});$('find').onclick=()=>go({name:'cards'});
+$('home').onclick=()=>go({name:'list'});$('find').onclick=()=>go({name:'cards'});$('events').onclick=()=>go({name:'events'});
 render();
+updateEvents();addEventListener('visibilitychange',()=>{if(!document.hidden)updateEvents()});
 </script></body></html>
