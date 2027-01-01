@@ -38,8 +38,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <input type="file" id="file" accept=".json" hidden>
 <script>
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
-const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('保存できませんでした')}if(k==='decks'||k==='memo')scheduleSync()};
-let syncTimer;function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncNow(),2000)}
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('保存できませんでした')}};
 let cards=load('cards',[]),decks=load('decks',[]),view={name:'list'},q='',showP=false,choosing=false,byColor=load('byColor',false);
 const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
@@ -157,10 +156,10 @@ function merge(base,mine,theirs){const map=a=>new Map(a.map(d=>[d.id,d])),b=map(
  for(const id of new Set([...Object.keys(mine.memo),...Object.keys(theirs.memo)])){const o=base.memo[id]||0,x=mine.memo[id]||0,y=theirs.memo[id]||0;
   const n=x===o?y:y===o?x:Math.max(x,y);if(n>0)note[id]=n}
  return{decks:out,memo:note}}
-let syncing=false,syncAgain=false,syncNote='';
+let syncing=false,syncNote='';
 function setNote(t){syncNote=t;const e=$('sync');if(e)e.textContent=t}
 async function syncNow(){const url=load('eventsUrl','');if(!url)return;
- if(syncing){syncAgain=true;return}
+ if(syncing)return;
  syncing=true;setNote('同期中…');
  try{const call=async(u,o)=>{const j=await(await fetch(u,{...o,signal:AbortSignal.timeout(60000)})).json();if(j.error)throw Error(j.error);return j};
   const address=url+(url.includes('?')?'&':'?')+'action=sync';
@@ -180,10 +179,9 @@ async function syncNow(){const url=load('eventsUrl','');if(!url)return;
    localStorage.setItem('decks',JSON.stringify(decks));localStorage.setItem('memo',JSON.stringify(memo));
    if(view.id&&!decks.some(d=>d.id===view.id))view={name:'list'};
    const y=scrollY;render();scrollTo(0,y)}
-  if(!same(result,merged))syncAgain=true;
   setNote('同期済み '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}))}
  catch(e){setNote('同期に失敗しました: '+e.message)}
- syncing=false;if(syncAgain){syncAgain=false;scheduleSync()}}
+ syncing=false}
 function chart(title,xName,items){const max=Math.max(1,...items.map(x=>x.n));
  const plot=el('div',{className:'plot'},...items.map(x=>{const bar=el('i');bar.style.height=Math.round(x.n/max*56)+'px';bar.style.background=x.color;
   return el('div',{className:'col',title:`${x.tip||x.label}: ${x.n}枚`},el('span',{textContent:x.n}),bar,el('b',{textContent:x.label}))}));
@@ -287,5 +285,5 @@ function sample(){importCards({cards:Array.from({length:8},(_,i)=>({id:'SAMPLE-'
  if(!decks.length){decks.push({id:'s',name:'お試しデッキ',cover:'SAMPLE-1',cards:{'SAMPLE-1':4,'SAMPLE-2':3,'SAMPLE-5':2}});commit()}}
 $('home').onclick=()=>go({name:'list'});$('find').onclick=()=>go({name:'cards'});$('events').onclick=()=>go({name:'events'});
 render();
-updateEvents();syncNow();addEventListener('visibilitychange',()=>{if(!document.hidden)updateEvents();syncNow()});
+updateEvents();syncNow();addEventListener('visibilitychange',()=>{if(!document.hidden){updateEvents();syncNow()}});
 </script></body></html>
