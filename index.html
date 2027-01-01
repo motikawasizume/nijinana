@@ -38,7 +38,8 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <input type="file" id="file" accept=".json" hidden>
 <script>
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
-const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('保存できませんでした')}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('保存できませんでした')}if(k==='decks'||k==='memo')scheduleSync()};
+let syncTimer;function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncNow(),2000)}
 let cards=load('cards',[]),decks=load('decks',[]),view={name:'list'},q='',showP=false,choosing=false,byColor=load('byColor',false);
 const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
@@ -120,10 +121,10 @@ async function updateEvents(force){const url=load('eventsUrl','');
   if(j.error)throw Error(j.error);updateNote='';importEvents(j);save('eventsDay',today())}
  catch(e){updateNote='自動更新に失敗しました: '+e.message}
  updating=false;if(view.name==='events')render()}
-function setRelay(){const v=prompt('中継スクリプトのURL（末尾に ?key=合言葉）。空にすると自動更新を止めます',load('eventsUrl',''));
+function setRelay(){const v=prompt('中継スクリプトのURL（末尾に ?key=合言葉）。空にすると自動更新と同期を止めます',load('eventsUrl',''));
  if(v===null)return;const url=v.trim();
  if(url&&!url.startsWith('https://script.google.com/')){alert('https://script.google.com/ で始まるURLを入れてください');return}
- save('eventsUrl',url);updateNote='';if(url)updateEvents(true);else render()}
+ save('eventsUrl',url);updateNote='';setNote('');if(url){updateEvents(true);syncNow()}render()}
 function renderEvents(main){
  $('title').textContent=(events?.pref||'愛知県')+'のイベント';
  const result=el('div');
@@ -136,10 +137,53 @@ function renderEvents(main){
    el('div',{},link(e.shop,e.url)),el('div',{textContent:e.address}),el('div',{},link('地図',e.map)),
    el('div',{textContent:[e.capacity,...(e.info||[]).map(([k,v])=>k+'：'+v)].filter(Boolean).join('\n')}))))};
  const input=el('input',{type:'date',ariaLabel:'日付',value:eventDate||=today(),oninput:e=>{eventDate=e.target.value;show()}});
- main.append(el('div',{className:'bar'},input,btn('今すぐ更新',()=>load('eventsUrl','')?updateEvents(true):setRelay()),btn('自動更新の設定',setRelay),btn('イベント読込',()=>pick(importEvents))),
+ main.append(el('div',{className:'bar'},input,btn('今すぐ更新',()=>load('eventsUrl','')?updateEvents(true):setRelay()),btn('中継の設定',setRelay),btn('イベント読込',()=>pick(importEvents))),
   el('p',{className:'sum',textContent:updateNote}),
   el('p',{className:'sum',textContent:events?`取得した期間：${events.from} ～ ${events.to}`:''}),result);show();
 }
+// ---- 端末間の同期 ----
+const stable=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort()):x);
+const same=(a,b)=>stable(a)===stable(b);
+const blank=d=>d.auto&&!d.channel&&!Object.keys(d.cards).length;
+const snapshot=()=>structuredClone({decks:decks.filter(d=>!blank(d)),memo});
+// base（前回そろえた内容）と比べて、変わった側を採用する。両方変わったデッキは両方残す
+function merge(base,mine,theirs){const map=a=>new Map(a.map(d=>[d.id,d])),b=map(base.decks),m=map(mine.decks),t=map(theirs.decks),out=[];
+ for(const id of new Set([...t.keys(),...m.keys()])){const o=b.get(id),x=m.get(id),y=t.get(id);
+  if(same(x,y)||same(x,o)){if(y)out.push(y)}
+  else if(same(y,o)){if(x)out.push(x)}
+  else if(x&&y){out.push(y,{...x,id:id+'-'+Date.now().toString(36),name:x.name+'（別の端末の編集）',auto:false})}
+  else out.push(x||y)}
+ const note={};
+ for(const id of new Set([...Object.keys(mine.memo),...Object.keys(theirs.memo)])){const o=base.memo[id]||0,x=mine.memo[id]||0,y=theirs.memo[id]||0;
+  const n=x===o?y:y===o?x:Math.max(x,y);if(n>0)note[id]=n}
+ return{decks:out,memo:note}}
+let syncing=false,syncAgain=false,syncNote='';
+function setNote(t){syncNote=t;const e=$('sync');if(e)e.textContent=t}
+async function syncNow(){const url=load('eventsUrl','');if(!url)return;
+ if(syncing){syncAgain=true;return}
+ syncing=true;setNote('同期中…');
+ try{const call=async(u,o)=>{const j=await(await fetch(u,{...o,signal:AbortSignal.timeout(60000)})).json();if(j.error)throw Error(j.error);return j};
+  const address=url+(url.includes('?')?'&':'?')+'action=sync';
+  const saved=load('syncBase',null),base=saved?.url===url?saved.data:{decks:[],memo:{}};
+  const start=snapshot();let remote=await call(address),merged;
+  if(!remote.data)throw Error('中継スクリプトが古いままです。新しいコードで再デプロイしてください');
+  for(let i=0;;i++){merged=merge(base,start,remote.data);
+   if(same(merged,remote.data))break;
+   const res=await call(address,{method:'POST',body:JSON.stringify({rev:remote.rev,data:merged})});
+   if(!res.conflict)break;
+   if(i>=3)throw Error('他の端末の保存と重なりました。少し待ってください');
+   remote=res}
+  // 通信中にこの端末で編集した分も残す
+  const now=snapshot(),result=merge(start,now,merged);
+  save('syncBase',{url,data:merged});
+  if(!same(result,now)){decks=[...result.decks,...decks.filter(blank)];memo=result.memo;
+   localStorage.setItem('decks',JSON.stringify(decks));localStorage.setItem('memo',JSON.stringify(memo));
+   if(view.id&&!decks.some(d=>d.id===view.id))view={name:'list'};
+   const y=scrollY;render();scrollTo(0,y)}
+  if(!same(result,merged))syncAgain=true;
+  setNote('同期済み '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}))}
+ catch(e){setNote('同期に失敗しました: '+e.message)}
+ syncing=false;if(syncAgain){syncAgain=false;scheduleSync()}}
 function chart(title,xName,items){const max=Math.max(1,...items.map(x=>x.n));
  const plot=el('div',{className:'plot'},...items.map(x=>{const bar=el('i');bar.style.height=Math.round(x.n/max*56)+'px';bar.style.background=x.color;
   return el('div',{className:'col',title:`${x.tip||x.label}: ${x.n}枚`},el('span',{textContent:x.n}),bar,el('b',{textContent:x.label}))}));
@@ -182,7 +226,9 @@ function render(){
   $('title').textContent='デッキ一覧';
   head.append(btn('購入メモ',()=>go({name:'memo'})),btn('＋新規',()=>{const x={id:Date.now().toString(36),name:'新しいデッキ',auto:true,cards:{},cover:null};decks.push(x);save('decks',decks);go({name:'edit',id:x.id})}));
   main.append(el('div',{className:'bar'},btn('カード読込',()=>pick(importCards)),btn('サンプル',sample),btn('バックアップ保存',backup),btn('バックアップ復元',()=>pick(restore))),
-   el('p',{className:'sum',textContent:`カードデータ ${cards.length}件`}));
+   el('p',{className:'sum',textContent:`カードデータ ${cards.length}件`}),
+   el('div',{className:'bar'},load('eventsUrl','')?btn('今すぐ同期',syncNow):btn('同期の設定',setRelay)),
+   el('p',{id:'sync',className:'sum',textContent:syncNote}));
   const g=el('div',{className:'grid'});
   decks.forEach(x=>{const id=x.cards[x.cover]||(x.cover&&x.cover===x.channel)?x.cover:x.channel||Object.keys(x.cards)[0];
    g.append(press(el('div',{className:'card'},art(id&&byId(id)),el('div',{textContent:`${x.name}（${total(x)}枚）`})),()=>go({name:'view',id:x.id}),()=>removeDeck(x)))});
@@ -241,5 +287,5 @@ function sample(){importCards({cards:Array.from({length:8},(_,i)=>({id:'SAMPLE-'
  if(!decks.length){decks.push({id:'s',name:'お試しデッキ',cover:'SAMPLE-1',cards:{'SAMPLE-1':4,'SAMPLE-2':3,'SAMPLE-5':2}});commit()}}
 $('home').onclick=()=>go({name:'list'});$('find').onclick=()=>go({name:'cards'});$('events').onclick=()=>go({name:'events'});
 render();
-updateEvents();addEventListener('visibilitychange',()=>{if(!document.hidden)updateEvents()});
+updateEvents();syncNow();addEventListener('visibilitychange',()=>{if(!document.hidden)updateEvents();syncNow()});
 </script></body></html>
